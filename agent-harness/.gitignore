@@ -3,3 +3,7 @@ state/current.json
 state/cases.json
 runs/traces.jsonl
 artifacts/
+
+# marketing 層の実行時生成物
+marketing/state/plans.json
+marketing/runs/traces.jsonl
