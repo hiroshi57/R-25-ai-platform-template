@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>要約ビューア</title>
+<style>
+  :root{
+    --ink:#1c1b19; --paper:#faf7f0; --rule:#d9d2c3; --accent:#8a2b1f;
+    --tab:#efe8d8; --tab-on:#fff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Hiragino Sans","Yu Gothic",sans-serif; line-height:1.85}
+  .wrap{max-width:860px; margin:0 auto; padding:28px 20px 60px}
+  header{border-bottom:3px double var(--ink); padding-bottom:12px; margin-bottom:18px}
+  h1{font-family:"Hiragino Mincho ProN",serif; font-size:22px; margin:0; letter-spacing:.08em}
+  .lead{font-size:12.5px; color:#6b655a; margin:6px 0 0}
+  .tabs{display:flex; gap:2px; border-bottom:2px solid var(--ink); flex-wrap:wrap}
+  .tab{font-size:13px; padding:9px 16px; background:var(--tab); border:1px solid var(--rule);
+    border-bottom:0; border-radius:4px 4px 0 0; cursor:pointer; color:#6b655a; position:relative; top:1px}
+  .tab[aria-selected="true"]{background:var(--tab-on); color:var(--accent); font-weight:700; top:2px}
+  .panel{background:#fff; border:1px solid var(--rule); border-top:0; padding:22px 24px;
+    box-shadow:2px 3px 0 rgba(28,27,25,.06); min-height:220px}
+  .panel[hidden]{display:none}
+  .panel h2{font-family:"Hiragino Mincho ProN",serif; font-size:17px; margin:0 0 12px; color:var(--accent)}
+  .panel ul{margin:0; padding-left:1.2em}
+  .panel li{margin:7px 0}
+  .kv{display:grid; grid-template-columns:120px 1fr; gap:4px 14px; font-size:14px}
+  .kv dt{color:#6b655a}
+  .kv dd{margin:0}
+  .points li{list-style:none; position:relative; padding-left:1.4em}
+  .points li::before{content:"—"; position:absolute; left:0; color:var(--accent)}
+  .full{white-space:pre-wrap; font-family:"Hiragino Mincho ProN",serif; font-size:14.5px; line-height:2}
+  .foot{font-size:11.5px; color:#9a9384; margin-top:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>要約ビューア</h1>
+    <p class="lead">長文を「要点 / 詳細 / 全文」のタブに整理して表示します。例題は「Azure とは？」。</p>
+  </header>
+
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div id="panels"></div>
+  <p class="foot">要点タブはざっと把握したいとき向け。じっくり読むなら全文タブを。</p>
+</div>
+
+<script>
+const DATA = {
+  title: "Microsoft Azure とは？",
+  tabs: [
+    {
+      id:"point", label:"要点",
+      type:"list",
+      body:[
+        "Azure は Microsoft が提供するクラウドコンピューティングのプラットフォーム。",
+        "サーバー・ストレージ・データベース・AI などを、必要なときに必要なだけ借りて使う。",
+        "自前でサーバーを買わずに済み、使った分だけ払う従量課金が基本。",
+        "世界中のリージョン（データセンター群）から選んで配置でき、冗長化もしやすい。",
+        "AWS・Google Cloud と並ぶ三大クラウドのひとつ。"
+      ]
+    },
+    {
+      id:"detail", label:"詳細",
+      type:"kv",
+      body:[
+        ["提供形態","IaaS / PaaS / SaaS を網羅。仮想マシンからマネージドサービスまで。"],
+        ["代表サービス","Virtual Machines、Blob Storage、Azure SQL、App Service、Azure OpenAI。"],
+        ["課金","従量課金が基本。予約インスタンスや Savings Plan で割引も。"],
+        ["強み","Microsoft 365 / Active Directory との統合、ハイブリッドクラウド対応。"],
+        ["管理","Azure Portal・CLI・ARM/Bicep テンプレートで構成を管理。"]
+      ]
+    },
+    {
+      id:"full", label:"全文",
+      type:"text",
+      body:
+`Microsoft Azure（アジュール）は、Microsoft が運営するパブリッククラウドのサービス群です。利用者は、物理的なサーバーやネットワーク機器を自分で用意する代わりに、インターネット越しに計算資源を借りて使います。
+
+もっとも基本的な使い方は、仮想マシン（Virtual Machines）を立ち上げて、その上で好きな OS やアプリケーションを動かすものです。これは「インフラを借りる」形態で IaaS と呼ばれます。一方で、アプリの実行環境だけを借りてコードの配置に集中できる App Service のような PaaS、ソフトウェアそのものを使う SaaS まで、抽象度の異なる選択肢が揃っています。
+
+料金は原則として従量課金で、使った時間・容量・通信量に応じて支払います。長期利用が決まっているワークロードには、予約インスタンスや Savings Plan といった割引制度もあります。
+
+Azure の特徴は、Microsoft 365 や Active Directory（Entra ID）との親和性が高いこと、オンプレミスとクラウドをまたぐハイブリッド構成を取りやすいことです。近年は Azure OpenAI Service を通じて大規模言語モデルを業務システムに組み込む用途でも注目されています。`
+    }
+  ]
+};
+
+const tabsEl=document.getElementById('tabs');
+const panelsEl=document.getElementById('panels');
+
+DATA.tabs.forEach((t,i)=>{
+  const btn=document.createElement('button');
+  btn.className='tab'; btn.textContent=t.label; btn.setAttribute('role','tab');
+  btn.id='tab-'+t.id; btn.setAttribute('aria-controls','panel-'+t.id);
+  btn.setAttribute('aria-selected', i===0?'true':'false');
+  btn.addEventListener('click',()=>select(t.id));
+  tabsEl.appendChild(btn);
+
+  const p=document.createElement('section');
+  p.className='panel'; p.id='panel-'+t.id; p.setAttribute('role','tabpanel');
+  if(i!==0) p.hidden=true;
+  let inner='<h2>'+DATA.title+'</h2>';
+  if(t.type==='list'){
+    inner+='<ul class="points">'+t.body.map(li=>'<li>'+escapeHtml(li)+'</li>').join('')+'</ul>';
+  }else if(t.type==='kv'){
+    inner+='<dl class="kv">'+t.body.map(([k,v])=>'<dt>'+escapeHtml(k)+'</dt><dd>'+escapeHtml(v)+'</dd>').join('')+'</dl>';
+  }else{
+    inner+='<div class="full">'+escapeHtml(t.body)+'</div>';
+  }
+  p.innerHTML=inner;
+  panelsEl.appendChild(p);
+});
+
+function select(id){
+  DATA.tabs.forEach(t=>{
+    document.getElementById('tab-'+t.id).setAttribute('aria-selected', t.id===id?'true':'false');
+    document.getElementById('panel-'+t.id).hidden = t.id!==id;
+  });
+}
+function escapeHtml(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+</script>
+</body>
+</html>

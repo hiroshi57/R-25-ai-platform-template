@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>赤ペン・ライブビューア</title>
+<style>
+  :root{
+    --ink:#1c1b19; --paper:#faf7f0; --rule:#d9d2c3; --red:#c0392b; --red-bg:#fbe3df;
+    --accent:#8a2b1f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Hiragino Mincho ProN","Yu Mincho",serif; line-height:2.1}
+  .wrap{max-width:760px; margin:0 auto; padding:28px 20px 60px}
+  header{border-bottom:3px double var(--ink); padding-bottom:12px; margin-bottom:18px}
+  h1{font-size:22px; margin:0; letter-spacing:.08em}
+  .lead{font-family:"Hiragino Sans",sans-serif; font-size:12.5px; color:#6b655a; margin:6px 0 0}
+  .sheet{background:#fff; border:1px solid var(--rule); border-radius:3px; padding:26px 28px;
+    box-shadow:2px 3px 0 rgba(28,27,25,.06); position:relative; font-size:17px}
+  .seg{position:relative; transition:background .35s}
+  .seg.fix{color:var(--red)}
+  .seg.active{background:var(--red-bg); border-radius:3px}
+  .seg.fix.done{text-decoration:underline wavy var(--red); text-underline-offset:4px}
+  .pen{position:absolute; font-size:22px; pointer-events:none; transition:left .35s, top .35s; opacity:0; z-index:5}
+  .bubble{position:fixed; max-width:280px; background:#fff; border:2px solid var(--red); color:var(--ink);
+    font-family:"Hiragino Sans",sans-serif; font-size:12.5px; line-height:1.6; padding:8px 12px; border-radius:6px;
+    box-shadow:2px 3px 8px rgba(0,0,0,.12); opacity:0; transition:opacity .25s; z-index:6; pointer-events:none}
+  .bubble::before{content:""; position:absolute; left:20px; top:-9px; border:7px solid transparent; border-bottom-color:var(--red)}
+  .bar{font-family:"Hiragino Sans",sans-serif; display:flex; gap:10px; align-items:center; margin:18px 0 6px}
+  button{font-family:"Hiragino Sans",sans-serif; background:var(--ink); color:var(--paper); border:0;
+    padding:9px 22px; border-radius:3px; cursor:pointer; font-size:13px}
+  button:hover{background:var(--accent)}
+  button:disabled{opacity:.4; cursor:default}
+  .count{font-family:"Hiragino Sans",sans-serif; font-size:12px; color:#6b655a}
+  canvas#confetti{position:fixed; inset:0; pointer-events:none; z-index:50}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>赤ペン・ライブビューア</h1>
+    <p class="lead">修正箇所を一つずつ順番にハイライトしながら添削コメントを表示。最後まで見ると紙吹雪でお祝いします。</p>
+  </header>
+
+  <div class="sheet" id="sheet">
+    <div id="text"></div>
+    <span class="pen" id="pen">🖊️</span>
+  </div>
+  <div class="bubble" id="bubble"></div>
+
+  <div class="bar">
+    <button id="start">添削を再生</button>
+    <button id="next" disabled>次へ ▸</button>
+    <span class="count" id="count"></span>
+  </div>
+</div>
+<canvas id="confetti"></canvas>
+
+<script>
+// 文章を、通常テキストと「修正セグメント」に分けて持つ。
+const DOC = [
+  {t:"この度は"},
+  {t:"弊社", fix:"当社", note:"読み手が自社について言う場合は「当社」。「弊社」はへりくだりで、社外向けに使い分けると丁寧です。"},
+  {t:"のサービスをご利用"},
+  {t:"頂き", fix:"いただき", note:"補助動詞の「いただく」はひらがなで開くのが公用文・多くの表記ルールの標準です。"},
+  {t:"、誠にありがとうございます。今後とも"},
+  {t:"宜しく", fix:"よろしく", note:"「宜しく」は当て字。ビジネス文書では「よろしく」が推奨されます。"},
+  {t:"お願い"},
+  {t:"致します", fix:"いたします", note:"「致す」も補助動詞用法ではひらがな。「いたします」で統一しましょう。"},
+  {t:"。"}
+];
+
+const textEl=document.getElementById('text');
+const penEl=document.getElementById('pen');
+const bubbleEl=document.getElementById('bubble');
+const countEl=document.getElementById('count');
+const startBtn=document.getElementById('start');
+const nextBtn=document.getElementById('next');
+
+let segs=[], fixIdx=[], cur=-1;
+
+function build(){
+  textEl.innerHTML='';
+  segs=[]; fixIdx=[];
+  DOC.forEach((d,i)=>{
+    const s=document.createElement('span');
+    s.className='seg'+(d.fix?' fix':'');
+    s.textContent=d.fix?d.fix:d.t;
+    textEl.appendChild(s);
+    segs.push(s);
+    if(d.fix) fixIdx.push(i);
+  });
+  cur=-1;
+  updateCount();
+}
+function updateCount(){
+  const done=Math.max(0,cur+1);
+  countEl.textContent=`修正 ${Math.min(done,fixIdx.length)} / ${fixIdx.length} 件`;
+}
+function clearActive(){
+  segs.forEach(s=>s.classList.remove('active'));
+  bubbleEl.style.opacity=0;
+}
+function step(){
+  cur++;
+  clearActive();
+  if(cur>=fixIdx.length){
+    finish();
+    return;
+  }
+  const idx=fixIdx[cur];
+  const seg=segs[idx];
+  seg.classList.add('active');
+  // ペンを対象の上へ
+  const sheetRect=document.getElementById('sheet').getBoundingClientRect();
+  const r=seg.getBoundingClientRect();
+  penEl.style.opacity=1;
+  penEl.style.left=(r.left - sheetRect.left + r.width/2 - 6)+'px';
+  penEl.style.top=(r.top - sheetRect.top - 24)+'px';
+  // 吹き出し
+  bubbleEl.textContent=DOC[idx].note;
+  bubbleEl.style.left=(r.left)+'px';
+  bubbleEl.style.top=(r.bottom+10)+'px';
+  requestAnimationFrame(()=>{ bubbleEl.style.opacity=1; });
+  setTimeout(()=>seg.classList.add('done'),400);
+  updateCount();
+  nextBtn.disabled = false;
+  nextBtn.textContent = cur===fixIdx.length-1 ? '仕上げ ▸' : '次へ ▸';
+}
+function finish(){
+  penEl.style.opacity=0;
+  bubbleEl.style.opacity=0;
+  nextBtn.disabled=true;
+  startBtn.disabled=false; startBtn.textContent='もう一度';
+  countEl.textContent=`全 ${fixIdx.length} 件の添削が完了しました。おつかれさまでした！`;
+  confetti();
+}
+
+startBtn.addEventListener('click',()=>{
+  build();
+  startBtn.disabled=true;
+  step();
+});
+nextBtn.addEventListener('click',step);
+
+// --- 紙吹雪 ---
+const cv=document.getElementById('confetti');
+const ctx=cv.getContext('2d');
+function resize(){cv.width=innerWidth; cv.height=innerHeight;}
+addEventListener('resize',resize); resize();
+function confetti(){
+  const colors=['#c0392b','#8a2b1f','#1e7a46','#b8860b','#2c3e50'];
+  const parts=[];
+  for(let i=0;i<160;i++){
+    parts.push({
+      x:Math.random()*cv.width, y:-20-Math.random()*cv.height*0.3,
+      vx:(Math.random()-0.5)*3, vy:2+Math.random()*4,
+      s:4+Math.random()*6, rot:Math.random()*Math.PI, vr:(Math.random()-0.5)*0.3,
+      c:colors[i%colors.length]
+    });
+  }
+  let frames=0;
+  function draw(){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    parts.forEach(p=>{
+      p.x+=p.vx; p.y+=p.vy; p.vy+=0.04; p.rot+=p.vr;
+      ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot);
+      ctx.fillStyle=p.c; ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s*0.6); ctx.restore();
+    });
+    frames++;
+    if(frames<220) requestAnimationFrame(draw);
+    else ctx.clearRect(0,0,cv.width,cv.height);
+  }
+  draw();
+}
+
+build();
+</script>
+</body>
+</html>

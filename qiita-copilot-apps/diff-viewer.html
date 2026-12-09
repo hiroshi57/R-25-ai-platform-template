@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>添削差分ビュー</title>
+<style>
+  :root{
+    --ink:#1c1b19; --paper:#faf7f0; --rule:#d9d2c3;
+    --del:#c0392b; --del-bg:#f7dcd8; --add:#1e7a46; --add-bg:#dcefe2;
+    --note:#b8860b; --note-bg:#faf0cf; --accent:#8a2b1f;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Hiragino Mincho ProN","Yu Mincho",serif;
+    line-height:1.9;
+  }
+  .wrap{max-width:1100px; margin:0 auto; padding:28px 20px 60px}
+  header{border-bottom:3px double var(--ink); padding-bottom:12px; margin-bottom:8px}
+  h1{font-size:22px; margin:0; letter-spacing:.08em}
+  .lead{font-family:"Hiragino Sans","Yu Gothic",sans-serif; font-size:12.5px; color:#6b655a; margin:6px 0 0}
+  .legend{display:flex; gap:16px; flex-wrap:wrap; font-family:"Hiragino Sans",sans-serif; font-size:12px; margin:14px 0 20px}
+  .legend span{display:inline-flex; align-items:center; gap:6px}
+  .chip{width:22px; height:14px; border-radius:2px; display:inline-block}
+  .c-del{background:var(--del-bg); border:1px solid var(--del)}
+  .c-add{background:var(--add-bg); border:1px solid var(--add)}
+  .c-note{background:var(--note-bg); border:1px solid var(--note)}
+  .cols{display:grid; grid-template-columns:1fr 1fr; gap:22px}
+  @media(max-width:760px){.cols{grid-template-columns:1fr}}
+  .panel{background:#fff; border:1px solid var(--rule); border-radius:3px; padding:18px 20px;
+    box-shadow:2px 3px 0 rgba(28,27,25,.06)}
+  .panel h2{font-family:"Hiragino Sans",sans-serif; font-size:13px; letter-spacing:.1em;
+    margin:0 0 12px; color:var(--accent); border-bottom:1px solid var(--rule); padding-bottom:6px}
+  del{background:var(--del-bg); color:var(--del); text-decoration:line-through; text-decoration-thickness:1px; padding:0 1px}
+  ins{background:var(--add-bg); color:var(--add); text-decoration:none; padding:0 1px}
+  .note{background:var(--note-bg); border-left:3px solid var(--note); font-family:"Hiragino Sans",sans-serif;
+    font-size:12.5px; padding:6px 10px; margin:10px 0; color:#7a5c05}
+  .editor{font-family:"Hiragino Sans",sans-serif}
+  textarea{width:100%; min-height:120px; padding:10px; border:1px solid var(--rule);
+    border-radius:3px; font:inherit; font-family:"Hiragino Sans",sans-serif; font-size:13px; resize:vertical; background:#fffdf7}
+  label{display:block; font-family:"Hiragino Sans",sans-serif; font-size:12px; margin:12px 0 4px; color:#6b655a}
+  button{font-family:"Hiragino Sans",sans-serif; background:var(--ink); color:var(--paper); border:0;
+    padding:9px 20px; border-radius:3px; cursor:pointer; font-size:13px; margin-top:14px}
+  button:hover{background:var(--accent)}
+  .toggle{font-family:"Hiragino Sans",sans-serif; font-size:12px; color:#6b655a; cursor:pointer; user-select:none}
+  .full{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>添削差分ビュー</h1>
+    <p class="lead">修正前と修正後を diff で並べ、左に差分・右に修正後の全文を表示します。削除は<b style="color:var(--del)">赤</b>、追加は<b style="color:var(--add)">緑</b>、コメントは<b style="color:var(--note)">黄</b>。</p>
+  </header>
+
+  <div class="legend">
+    <span><i class="chip c-del"></i>削除</span>
+    <span><i class="chip c-add"></i>追加</span>
+    <span><i class="chip c-note"></i>添削コメント</span>
+    <span class="toggle" id="editToggle">▸ 自分の文章で試す</span>
+  </div>
+
+  <div class="editor" id="editor" style="display:none; margin-bottom:22px">
+    <div class="panel">
+      <label for="before">修正前</label>
+      <textarea id="before">弊社のサービスはお客様に満足して頂く事を第一に考え、日々の業務に取り組んでおります。</textarea>
+      <label for="after">修正後</label>
+      <textarea id="after">当社のサービスは、お客様にご満足いただくことを第一に考え、日々の業務に取り組んでいます。</textarea>
+      <label for="comment">添削コメント（任意・1行1件）</label>
+      <textarea id="comment" style="min-height:70px">「頂く」は補助動詞なのでひらがな「いただく」が適切です。
+「事」は形式名詞なのでひらがな「こと」に開きます。</textarea>
+      <button id="run">差分を表示</button>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h2>差分（修正前 → 修正後）</h2>
+      <div id="diff" class="diff"></div>
+      <div id="notes"></div>
+    </div>
+    <div class="panel">
+      <h2>修正後の全文</h2>
+      <div id="fullText" class="full"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 文字単位の LCS 差分。日本語は単語境界が曖昧なので文字単位が素直。
+function lcsDiff(a, b){
+  const n=a.length, m=b.length;
+  const dp=Array.from({length:n+1},()=>new Int32Array(m+1));
+  for(let i=n-1;i>=0;i--)
+    for(let j=m-1;j>=0;j--)
+      dp[i][j]= a[i]===b[j] ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
+  const out=[]; let i=0,j=0;
+  while(i<n && j<m){
+    if(a[i]===b[j]){ out.push(['=',a[i]]); i++; j++; }
+    else if(dp[i+1][j]>=dp[i][j+1]){ out.push(['-',a[i]]); i++; }
+    else { out.push(['+',b[j]]); j++; }
+  }
+  while(i<n){ out.push(['-',a[i++]]); }
+  while(j<m){ out.push(['+',b[j++]]); }
+  // 同種を連結
+  const merged=[];
+  for(const [op,ch] of out){
+    const last=merged[merged.length-1];
+    if(last && last[0]===op) last[1]+=ch; else merged.push([op,ch]);
+  }
+  return merged;
+}
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function render(){
+  const before=document.getElementById('before').value;
+  const after=document.getElementById('after').value;
+  const comments=document.getElementById('comment').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const diff=lcsDiff([...before],[...after]);
+  let html='';
+  for(const [op,txt] of diff){
+    if(op==='=') html+=esc(txt);
+    else if(op==='-') html+='<del>'+esc(txt)+'</del>';
+    else html+='<ins>'+esc(txt)+'</ins>';
+  }
+  document.getElementById('diff').innerHTML=html;
+  document.getElementById('fullText').textContent=after;
+  document.getElementById('notes').innerHTML=comments.map(c=>'<div class="note">'+esc(c)+'</div>').join('');
+}
+document.getElementById('run').addEventListener('click',render);
+document.getElementById('editToggle').addEventListener('click',e=>{
+  const ed=document.getElementById('editor');
+  const open=ed.style.display==='none';
+  ed.style.display=open?'block':'none';
+  e.target.textContent=(open?'▾':'▸')+' 自分の文章で試す';
+});
+render();
+</script>
+</body>
+</html>
